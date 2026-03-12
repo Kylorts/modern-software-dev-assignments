@@ -5,7 +5,7 @@ from sqlalchemy import asc, desc, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Note
+from ..models import Category, Note
 from ..schemas import NoteCreate, NotePatch, NoteRead
 
 router = APIRouter(prefix="/notes", tags=["notes"])
@@ -36,7 +36,10 @@ def list_notes(
 
 @router.post("/", response_model=NoteRead, status_code=201)
 def create_note(payload: NoteCreate, db: Session = Depends(get_db)) -> NoteRead:
-    note = Note(title=payload.title, content=payload.content)
+    if payload.category_id is not None:
+        if not db.get(Category, payload.category_id):
+            raise HTTPException(status_code=404, detail="Category not found")
+    note = Note(title=payload.title, content=payload.content, category_id=payload.category_id)
     db.add(note)
     db.flush()
     db.refresh(note)
@@ -52,6 +55,10 @@ def patch_note(note_id: int, payload: NotePatch, db: Session = Depends(get_db)) 
         note.title = payload.title
     if payload.content is not None:
         note.content = payload.content
+    if payload.category_id is not None:
+        if not db.get(Category, payload.category_id):
+            raise HTTPException(status_code=404, detail="Category not found")
+        note.category_id = payload.category_id
     db.add(note)
     db.flush()
     db.refresh(note)
@@ -66,3 +73,10 @@ def get_note(note_id: int, db: Session = Depends(get_db)) -> NoteRead:
     return NoteRead.model_validate(note)
 
 
+@router.delete("/{note_id}", status_code=204)
+def delete_note(note_id: int, db: Session = Depends(get_db)) -> None:
+    note = db.get(Note, note_id)
+    if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+    db.delete(note)
+    db.commit()
